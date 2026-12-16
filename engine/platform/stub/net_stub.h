@@ -22,7 +22,9 @@ struct in_addr {unsigned long s_addr;};
 struct sockaddr_in{ short sin_family;unsigned short sin_port;struct in_addr sin_addr;};
 struct sockaddr {short sa_family;int stub[32];};
 struct hostent {int h_addr_list[1];};
+#if !defined(_SYS__TIMEVAL_H_) && !defined(_TIMEVAL_DEFINED)
 struct timeval {long tv_sec;long tv_usec;};
+#endif
 
 #define AF_INET 0
 #define INADDR_BROADCAST 0

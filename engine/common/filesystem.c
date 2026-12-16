@@ -41,7 +41,11 @@ GNU General Public License for more details.
 #include "protocol.h"
 
 #define FILE_COPY_SIZE		(1024 * 1024)
+#if XASH_PSP
+#define FILE_BUFF_SIZE		(16384)
+#else
 #define FILE_BUFF_SIZE		(2048)
+#endif
 
 // PAK errors
 #define PAK_LOAD_OK			0
@@ -214,7 +218,8 @@ static void FS_EnsureOpenFile( file_t *file )
 		sceIoClose( fs_last_readfile->handle );
 		fs_last_readfile->handle = -1;
 	}
-	fs_last_readfile = file;
+	if( !file || !file->backup_hold )
+		fs_last_readfile = file;
 	if( file && (file->handle == -1) )
 	{
 		file->handle = sceIoOpen( file->backup_path, file->backup_options, 0666 );
@@ -2343,13 +2348,13 @@ void FS_Init( void )
 
 	stringlistfreecontents( &dirs );
 #if XASH_PSP
-	fsh_basedir = FSH_Create( fs_basedir, 5000 );
+	fsh_basedir = FSH_Create( fs_basedir, 6000 );
 	if( !fsh_basedir )
 		Con_Reportf( "FS_Init: FS Helper error (fsh_basedir)\n" );
 
 	if( Q_stricmp( fs_basedir, fs_gamedir ))
 	{
-		fsh_gamedir = FSH_Create( fs_gamedir, 5000 );
+		fsh_gamedir = FSH_Create( fs_gamedir, 6000 );
 		if( !fsh_gamedir )
 			Con_Reportf( "FS_Init: FS Helper error (fsh_gamedir)\n" );
 	}
@@ -2407,7 +2412,7 @@ static int FS_SysFileTime( const char *filename )
 	if( sceIoGetstat( filename, &buf ) < 0 )
 		return -1;
 
-	if( sceRtcGetTime_t(( pspTime* )&buf.st_mtime, &fileTime ) < 0 ) // typedef pspTime! wft? ( pspsdk bug )
+	if( sceRtcGetTime_t( &buf.sce_st_mtime, &fileTime ) < 0 )
 		return -1;
 
 	return fileTime;
@@ -2565,19 +2570,36 @@ static file_t *FS_SysOpen( const char *filepath, const char *mode )
 	}
 
 #if XASH_PSP
-	file->real_length = sceIoLseek( file->handle, 0, PSP_SEEK_END );
+	if( mod == PSP_O_RDONLY )
+	{
+		int cached_len = FSH_FindSize( fsh_basedir, filepath );
+		if( cached_len == -2 )
+			cached_len = FSH_FindSize( fsh_gamedir, filepath );
+		if( cached_len >= 0 )
+		{
+			file->real_length = cached_len;
+		}
+		else
+		{
+			file->real_length = sceIoLseek( file->handle, 0, PSP_SEEK_END );
+			sceIoLseek( file->handle, 0, PSP_SEEK_SET );
+		}
+	}
+	else
+	{
+		file->real_length = sceIoLseek( file->handle, 0, PSP_SEEK_END );
+		if( opt & PSP_O_APPEND )
+			file->position = file->real_length;
+		else
+			sceIoLseek( file->handle, 0, PSP_SEEK_SET );
+	}
 #else
 	file->real_length = lseek( file->handle, 0, SEEK_END );
-#endif
 	// uncomment do disable write
 	//if( opt & O_CREAT )
 	//	return NULL;
 
 	// For files opened in append mode, we start at the end of the file
-#if XASH_PSP
-	if( opt & PSP_O_APPEND )  file->position = file->real_length;
-	else sceIoLseek( file->handle, 0, PSP_SEEK_SET );
-#else
 	if( opt & O_APPEND )  file->position = file->real_length;
 	else lseek( file->handle, 0, SEEK_SET );
 #endif
@@ -3767,13 +3789,17 @@ fs_offset_t FS_FileSize( const char *filename, qboolean gamedironly )
 	file_t	*fp;
 
 #if XASH_PSP
-	char	buffer[64];
+	char	buffer[MAX_SYSPATH];
 
-	Q_sprintf( buffer, "%s/%s", fs_basedir, filename );
-	length = FSH_FindSize( fsh_basedir, buffer );
-	if( length < 0 && length != -3 )
+	length = -2;
+	if( !gamedironly || !fsh_gamedir )
 	{
-		Q_sprintf( buffer, "%s/%s", fs_gamedir, filename );
+		Q_snprintf( buffer, sizeof( buffer ), "%s/%s", fs_basedir, filename );
+		length = FSH_FindSize( fsh_basedir, buffer );
+	}
+	if( length < 0 && length != -3 && fsh_gamedir )
+	{
+		Q_snprintf( buffer, sizeof( buffer ), "%s/%s", fs_gamedir, filename );
 		length = FSH_FindSize( fsh_gamedir, buffer );
 	}
 
@@ -4354,6 +4380,28 @@ byte *W_ReadLump( wfile_t *wad, dlumpinfo_t *lump, fs_offset_t *lumpsizeptr )
 	// no wads loaded
 	if( !wad || !lump ) return NULL;
 
+#if XASH_PSP
+	(void)oldpos;
+	if( FS_Seek( wad->handle, lump->filepos, SEEK_SET ) == -1 )
+	{
+		Con_Reportf( S_ERROR "W_ReadLump: %s is corrupted\n", lump->name );
+		return NULL;
+	}
+
+	buf = (byte *)Mem_Malloc( wad->mempool, lump->disksize );
+	size = FS_Read( wad->handle, buf, lump->disksize );
+
+	if( size < lump->disksize )
+	{
+		Con_Reportf( S_WARN "W_ReadLump: %s is probably corrupted\n", lump->name );
+		Mem_Free( buf );
+		return NULL;
+	}
+
+	if( lumpsizeptr ) *lumpsizeptr = lump->disksize;
+
+	return buf;
+#else
 	oldpos = FS_Tell( wad->handle ); // don't forget restore original position
 
 	if( FS_Seek( wad->handle, lump->filepos, SEEK_SET ) == -1 )
@@ -4378,6 +4426,7 @@ byte *W_ReadLump( wfile_t *wad, dlumpinfo_t *lump, fs_offset_t *lumpsizeptr )
 	FS_Seek( wad->handle, oldpos, SEEK_SET );
 
 	return buf;
+#endif
 }
 
 /*
@@ -4407,7 +4456,11 @@ wfile_t *W_Open( const char *filename, int *error )
 	if( fs_ext_path ) basename = filename;
 	else basename = COM_FileWithoutPath( filename );
 
+#if XASH_PSP
+	wad->handle = FS_Open( basename, "rbh", false );
+#else
 	wad->handle = FS_Open( basename, "rb", false );
+#endif
 
 	// HACKHACK: try to open WAD by full path for RoDir, when searchpaths are not ready
 	if( host.rodir[0] && fs_ext_path && wad->handle == NULL )

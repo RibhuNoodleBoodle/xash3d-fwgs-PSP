@@ -1,0 +1,46 @@
+# Evidence at cae351f
+
+Paths are relative to the repository root. These are static observations.
+
+## Platform and build
+
+- README.md (PSP) and scripts/waifulib/xcompile.py (PSP, PSP_SDK_ENVVARS, apply_psptools) specify Waf, PSPSDK, psp-gcc for compilation and linking, -G0, -DNDEBUG, _PSP_FW_VERSION, PRX specs/linkfile and PSP GU/GUM VFPU, display, audio, controller, power and kernel libraries. See 07 for commands and packaging.
+- wscript sets SINGLE_BINARY, STATIC, NO_VGUI, NO_ASYNC_RESOLVE, LOW_MEMORY=2 and EXT_OPT=2 for PSP. Static menu plus HW ref_gu or SW ref_soft, excluding ref_gl and stub projects. Avoid ALL pending verification of the nested list passed to join. engine/wscript gathers platform/psp C and nested assembly. common/defaults.h selects INPUT_PSP, VIDEO_PSP, SOUND_PSP, TIMER_PSP and LIB_PSP and defines XASH_REDUCE_FD, XASH_NO_TOUCH and XASH_NO_ZIP. engine/platform/platform.h declares Platform_RunEvents.
+- engine/common/launcher.c main defaults to valve unless XASH3D_GAMEDIR overrides it. With argc <= 1 PSP tries Platform_ReadCmd on start.cmd before Host_Main. engine/platform/psp/lib_psp.c Module_Load tries Platform_LoadModule before Module_LoadStatic. Confirm which modules actually win at runtime.
+- engine/platform/psp/sys_psp.c declares PSP_MODULE_INFO, VFPU user thread, 512 KiB stack and PSP_HEAP_SIZE_KB(-3 * 1024) with a PRX reserve comment. Platform_Init requests 333/333/166 clocks. Check actual clocks and memory. engine/platform/psp/p5ram_psp.c P5Ram_Alloc uses partition 5 and can fail. Review P5Ram_PowerCallback on suspend. engine/platform/psp/snd_psp.c SNDDMA_MainThread handles audio separately. Protect its deadlines.
+
+## Shared engine paths
+
+- engine/common/host.c Host_Main samples Sys_DoubleTime. engine/common/host_state.c Host_RunFrame polls before Host_Frame filters time. Accepted frames run Host_InputFrame, client begin, commands, server, client and HTTP. See 06 for timing and presentation.
+- engine/platform/psp/in_psp.c Platform_JoyInit enables analog sampling. Platform_JoyAxisCompute fills a 256-entry signed lookup scaled by 256. Archived psp_joy_dz_min/max default to 15/0 and psp_joy_cv_power/expo to 2/0.5. Platform_RunEvents peeks one SceCtrlData, compares last_buttons, dispatches psp_keymap through Key_Event with HOME alternate K_AUX16 offsets, and reports changed axes 2/3 as negative X/Y. The active table uses MODE, START, arrows, L1/R1 and Y/B/A/X for Triangle/Circle/Cross/Square.
+- engine/client/in_joy.c Joy_AxisMotionEvent and Joy_FinalizeMove use remappable joy_axis_binding (sfpyrl), further dead zones, joy_pitch and joy_yaw (100 each), host.realframetime and conditional signs. In engine/client/input.c IN_CollectInput passes yaw then pitch into the dpitch then dyaw slots. Trace both branches on device. Axis numbers alone cannot establish final camera behavior.
+- engine/client/keys.c Key_Event handles client interception, repeats, MODE console, START/Escape and UI_KeyEvent (engine/client/cl_gameui.c). Key_SetBinding and Key_WriteBindings support persistent binds. Key_AddKeyCommands queues paired commands with key numbers. engine/client/in_touch.c Touch_AddDefaultButton call sites document conventions only, since PSP disables touch.
+- engine/client/cl_main.c CL_CreateCmd sets up solid entities and PM state, calls Platform_PreCreateMove, client CL_CreateMove and IN_EngineAppendMove, restores PM state, applies overrides and predicts. engine/server/sv_pmove.c SV_RunCmd passes usercmd_t to pfnCmdStart and copies buttons before pfnPlayerPreThink. Game callbacks determine actual attacks. See 04 for trace and HUD boundaries.
+- engine/common/filesystem.c FS_FindFile, FS_Read and FS_LoadFile feed synchronous resource loads. ref_gu/gu_rmain.c R_EndFrame synchronizes GU before presentation. See 05–06 for concrete paths and hypotheses. Profiling support in scripts/waifulib/xcompile.py uses PROFILING, -pg and -lpspprof.
+
+## Supplied Half-Life data · local workspace snapshot
+
+The untracked game/ directory is separate from the engine revision. game/valve/liblist.gam identifies Half-Life, singleplayer_only, startmap c0a0 and trainmap t0a0. game/valve/steam.inf reports ProductName=valve and PatchVersion=1.1.2.2. These describe the data, not the ABI or live session. Counted 4,262 files (556,206,688 bytes) under game/valve, including 125 BSP, 2,542 WAV, 323 MDL and 384 SPR files. game/valve_hd adds 115 separate files. No PAK found in game/. Recount the staged subset.
+
+**Runtime dependency.** game/valve/cl_dlls/client and game/valve/dlls/hl each have .dll, .so and .dylib variants identified as i386 PE, ELF and Mach-O respectively. No .prx, .c or .cpp found under game/. game/valve/cl_dlls/GameUI.dll does not supply mainui source. No PSP gameplay implementation is established by these binaries.
+
+Trace engine/common/filesystem.c FS_InitGameInfo and FS_ParseGenericGameInfo, common/port.h OS_LIB_EXT and engine/common/lib_common.c COM_GetCommonLibraryPath through COM_GenerateClientLibraryPath and COM_GenerateServerLibraryPath. Default external PSP paths relative to valve are cl_dlls/client.prx and dlls/server.prx. Neither file was supplied. Check generated game info, SI.clientlib, SI.gamedll, XASH_INTERNAL_GAMELIBS and Module_LoadStatic before concluding how a specific build resolves them. Obtain compatible modules for play and matching source or documented interfaces for game-side changes. Never rename a desktop library as a PRX.
+
+**Startup.** engine/common/host.c queues the selected .rc then config.cfg if not already executed. game/valve/valve.rc comments out default.cfg and requests language.cfg, joystick.cfg, controller.cfg and autoexec.cfg before stuffcmds. joystick.cfg was absent in this directory. Check search paths and log actual execution. controller.cfg sets joystick and legacy joyadvaxis values. Verify recognized commands on PSP. See 03, 04 and 06 for additional configuration evidence.
+
+## Missing evidence, verified updates, and Stage 0 baseline
+
+- **Submodules & game SDK:** `.gitmodules` points `mainui` to `Crow-bar/mainui_cpp` (`855e4257ead921568a91a1a7e090968ad04e53b0`, nested `mainui/miniutl` at `69b6266991bba49959af69de98d73f0c700d4588`), `ref_gl/gl-wes-v2` (`11384d5cf6de22de3a9a47f97f2e1a4f069d4cd4`), `ref_gl/nanogl` (`5a22eab53433dcd0d27110166ae33b91d188e342`), and `vgui-dev` (`f5566261bda70bc5e0f2d277bfbadd2316c18bfb`). Matching PSP Half-Life SDK (`Crow-bar/hlsdk-xash3d`, branch `psp-hl`) was cloned into `./hlsdk-xash3d/` (exempt from git via `.gitignore`) and builds `cl_dlls/client.prx` and `dlls/server.prx`.
+- **Toolchain & baseline build fixes (`pspdev` v20261203, `psp-gcc` 15.2.0):** Installed into `./pspdev/` (exempt via `.gitignore`). Applied minimal compatibility fixes to compile and run on modern `pspdev`:
+  1. `scripts/waifulib/xcompile.py`: pass `-std=gnu17` for PSP C only (`qboolean`), put `-lstdc++` first in `stdlibs()`, and omit `-lpspuser`/`-lpspkernel` (since `psp-gcc` `*lib:` already links `-lpspuser` last, whereas `-lpspkernel` pulled in kernel `strtol`/`strtoul` and broke `psp-fixup-imports` stub ordering).
+  2. `engine/platform/psp/sys_psp.c`: use `PSP_HEAP_SIZE_KB(-1)` + `PSP_HEAP_THRESHOLD_SIZE_KB(6 * 1024)` because `pspdev` 2026 `_sbrk` ignores negative magnitudes in `PSP_HEAP_SIZE_KB` and reserves `sce_newlib_heap_threshold_kb_size` instead (3 MB was also too small once `client.prx` + `server.prx` + AV modules loaded).
+  3. `engine/common/filesystem.c`: `sce_st_mtime` and `(const ScePspDateTime *)` in `FS_SysFileTime`.
+  4. `engine/common/soundlib/snd_mp3.c`: `SceInt32` for `sceMp3GetInfoToAddStreamData` out params.
+  5. `engine/platform/stub/net_stub.h`: guard `struct timeval` against newlib `<sys/_timeval.h>`.
+  6. `mainui/` (`extdll_menu.h`, `miniutl/fmtstr.h`, `miniutl/utlstring.cpp`): `uint32_t` alignment, `int`/`unsigned int` `CNumStr` overloads, and `vsnprintf` path on `__psp__`.
+  7. `hlsdk-xash3d/psp/` (`Makefile.client.psp`, `Makefile.server.psp`, `client_psp.c`, `server_psp.c`): `-std=gnu17` for C files, strong `__libcglue_init`/`__libcglue_deinit` (weak references failed to pull `libcglue.a` init, leaving newlib locks/pthreads uninitialized and crashing `libstdc++`), plus `_fini` and `_exit`.
+- **Runtime baseline (PPSSPP v2.0):** `./deps/PPSSPP.AppImage` boots `staging/EBOOT.PBP`, resolves static `ref_gu` and `menu` plus dynamic `cl_dlls/client.prx` and `dlls/server.prx`, executes `valve.rc`/`controller.cfg`, and connects into `c0a0` (2.68 s), `t0a0` (2.63 s), and `c1a2` (3.72 s). Note `hlsdk-xash3d/cl_dll/input_xash3d.cpp` exports `IN_ClientMoveEvent` and `IN_ClientLookEvent`, so `clgame.dllFuncs.pfnLookEvent` IS active at runtime!
+- **Additional live code findings:**
+  - `mainui/menus/Configuration.cpp` exposes both `Controls` (`UI_Controls_Menu`) and `GameUI_Joystick` (`UI_GamePad_Menu`) under `MAINUI_PSP`.
+  - `engine/platform/psp/p5ram_psp.c` `P5Ram_PowerCallback` frees Partition 5 allocations via `P5Ram_Shutdown()` on suspend while `filesystem.c` (`fsh_basedir`/`fsh_gamedir`) retains pointers; `fsh_psp.c` `FSH_ScanDir` uses a 64-byte `FSH_MAX_PATH` buffer (`sprintf`).
+- **Hardware status:** No physical PSP device connected (`lsusb`/`lsblk`). Emulator (`PPSSPP v2.0`) is available for functional smoke testing only; physical PSP hardware measurements remain unavailable.

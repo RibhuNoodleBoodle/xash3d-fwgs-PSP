@@ -1,0 +1,86 @@
+Xash3D FWGS PSP — Change Handoff Log
+===================================
+Branch: psp (base commit: cae351f "engine: psp math optimization, QuaternionSlerp, BoundsIntersect, Mod_SetStudioHullPlane")
+Maintained on: github.com:RibhuNoodleBoodle/xash3d-fwgs-PSP
+
+1. Repository Hygiene & Local Dependencies (.gitignore)
+-----------------------------------------------------
+- Updated `.gitignore` to exempt local SDK, game assets, staged builds, and prompt files from git tracking:
+  - `/pspdev/` (local PSPSDK toolchain)
+  - `/hlsdk-xash3d/` (separate HLSDK client/server repo)
+  - `/staging/` (EBOOT.PBP / PRX / game runtime staging directory)
+  - `/deps/` (PPSSPP AppImage & build tools)
+  - `/game/` (local Valve Half-Life game data)
+  - `/gemini/prompts/` (execution prompt text files)
+  - `/Astra_xash3d_fwgs_PSP_repository_audit_prompt.txt`
+- Kept reference documents (`gemini/*.md`) in the repository for architectural and verification reference.
+
+2. PSP Toolchain & Build Compatibility (GCC 14 / Modern PSPSDK)
+---------------------------------------------------------------
+- `scripts/waifulib/xcompile.py`:
+  - Added `-std=gnu17` for C compilation (`cflags(self, cxx=False)`), passing `psp.cflags(True)` to `CXXFLAGS`.
+  - Updated PSP `stdlibs()` (`-lstdc++`, `-lpspdisplay`, `-lpspgum_vfpu`, `-lpspgu`, `-lpspge`, `-lpspvfpu`, `-lpspaudio`, `-lpspdmac`, `-lpspctrl`, `-lpspdebug`, `-lpsppower`).
+- `engine/platform/stub/net_stub.h`:
+  - Guarded `struct timeval` with `#if !defined(_SYS__TIMEVAL_H_) && !defined(_TIMEVAL_DEFINED)` to fix header redefinition with newlib/PSPSDK.
+- `engine/common/soundlib/snd_mp3.c`:
+  - Changed `dstSize` and `dstPos` in `Stream_FillBufferMPG` from `int` to `SceInt32` for `sceMp3GetInfoToAddStreamData` pointer type safety.
+- `engine/platform/psp/sys_psp.c`:
+  - Updated PSP heap sizing (`PSP_HEAP_THRESHOLD_SIZE_KB( 6 * 1024 )` with `PSP_HEAP_SIZE_KB( -1 )` when supported, fallback `PSP_HEAP_SIZE_KB( -6 * 1024 )`) to reserve 6 MB for PRX and AV modules.
+
+3. Stage 1 — Fixed PSP Controls & Menu Cleanup
+----------------------------------------------
+- `engine/client/client.h` & `engine/client/keys.c`:
+  - Added `Key_EventFixed( int key, int down, const char *cmd )` (`#if XASH_PSP`) and `fixed_keys_down[256]` to dispatch hardcoded PSP gameplay commands while bypassing `Key_Rotate` and user keymaps.
+  - Hardcoded `START` (`K_START_BUTTON`) binding to `"escape"` in `keys.c` on PSP.
+  - Updated `Key_ClearStates()` to clear fixed PSP key states cleanly.
+- `engine/platform/platform.h` & `engine/platform/psp/in_psp.c`:
+  - Added `PSP_IsGameplayActive()`, `Platform_ClearInputStates()`, `Platform_NotifyPowerReset()`, `PSP_IsMouseLookActive()`, `PSP_IsPitchReturning()`, and `PSP_ApplyMouseLookPitchReturn()`.
+  - Implemented explicit button ownership state machine (`PSP_OWNER_NONE`, `PSP_OWNER_UI`, `PSP_OWNER_GAME`, `PSP_OWNER_EXT`, `PSP_OWNER_SUPPRESSED`) via `PSP_HandleContextTransitions()`, `PSP_HandleButton()`, `PSP_ReleaseButtonOwner()`, and `PSP_ReleaseAllByOwner()`.
+  - Implemented fixed `psp_keymap` controls (e.g., Up = `impulse 100`, Right = `invnext`, Down = mouselook toggle `PSP_GAME_MOUSELOOK`, Left = `invprev`, L = `+moveleft`, R = `+moveright`, Triangle = `+use`, Circle = crouch latch `+duck`, Cross = `+jump`, Square = `+attack`, `Select` + button = `K_AUX16 + i`).
+  - Added smooth pitch centering (`PSP_PITCH_RETURN_RATE = 120.0f` deg/s) when exiting mouselook, plus neutral-latch handling across context transitions and power suspend/resume (`Platform_PowerCallback` -> `Platform_NotifyPowerReset`).
+- `engine/client/input.h`, `engine/client/input.c`, `engine/client/in_joy.c`:
+  - Added `IN_ResetLookSmoothing()` and updated `IN_JoyAppendMove()`, `IN_EngineAppendMove()`, `Host_InputFrame()`, `Joy_IsActive()`, and `Joy_FinalizeMove()` under `XASH_PSP` for clean single-stick movement/look handling and state clearing.
+
+4. Stage 2 — Bounded Single-Stick Auto-Targeting
+------------------------------------------------
+- `common/const.h`:
+  - Added `EFLAG_PSP_HOSTILE` (`(1<<1)`) entity flag for living hostile entities eligible for PSP aim assist.
+- `engine/platform/psp/in_psp.c` & `engine/client/cl_main.c`:
+  - Added `cl_psp_autoaim` cvar (default enabled) and `PSP_ApplyAutoAim( float frametime, qboolean active, int input_override, float *cmd_angles )` wired into `CL_CreateCmd()`.
+  - Added `PSP_AimRebuildShortlist()` with 100 ms shortlist rebuild cadence, 18° target cone (`PSP_AIM_CONE_DEG`), 1536-unit max range (`PSP_AIM_RANGE`), line-of-sight trace check, target lock hysteresis, bounded yaw/pitch angular slew rates, deadband, and stick fade-out so manual stick deflection takes precedence cleanly; excluded while dead, frozen, mouselook pitch-returning, or view-entity controlled.
+
+5. Stage 3 — PSP I/O, Power Lifecycle & GU Texture Optimization
+---------------------------------------------------------------
+- `engine/platform/psp/fsh_psp.h`, `engine/platform/psp/fsh_psp.c`, `engine/platform/psp/p5ram_psp.c`:
+  - Increased `FSH_MAX_PATH` from `64` to `128`.
+  - Added `FSH_StripFolderPath()`, `FSH_ReleaseArrays()`, `FSH_Populate()`, and `FSH_EnsureReady()` for safe index management and repopulation.
+  - Added `FSH_OnPowerSuspend()` and `FSH_OnPowerResume()`, invoked in `P5Ram_PowerCallback()` around `P5Ram_Shutdown()` / `P5Ram_Init()` on PSP suspend/resume events.
+- `engine/common/filesystem.c`:
+  - Reduced `FILE_BUFF_SIZE` to `16384` under `#if XASH_PSP`.
+  - Optimized `FS_EnsureOpenFile()`, `FS_Init()`, `FS_SysFileTime()`, `FS_SysOpen()`, `FS_FileSize()`, `W_ReadLump()`, and `W_Open()` for PSP filesystem and WAD reads.
+- `ref_gu/gu_image.c`:
+  - Added `GL_AllocTempBuffer()` / `GL_FreeTempBuffer()` in `GL_UploadTexture()` to stage temporary texture conversion/swizzle buffers in P5RAM when available.
+
+6. Stage 4 — Monotonic 40 FPS Frame Pacing & Timing Instrumentation
+-------------------------------------------------------------------
+- `engine/platform/psp/sys_psp.c` & `engine/platform/platform.h`:
+  - Added `Platform_WaitUsec( int usec )` using `sceKernelDelayThread`.
+- `engine/common/host.c`:
+  - Added `psp_perf_log` cvar and 120-frame frame-time/work-time summary logging in `Host_Frame()`.
+  - Updated `Host_CalcFPS()` and `Host_FilterTime()` under `#if XASH_PSP` for monotonic `target_dt = 1.0 / fps` pacing (default 40 FPS / 25.0 ms target) using `Platform_WaitUsec()` microsecond sleep with bounded catch-up.
+
+7. Local Modifications in External/Submodule Repos (Not in Root Origin Push)
+---------------------------------------------------------------------------
+Note: The repositories below point to upstream `git@github.com:Crow-bar/*` remotes rather than `RibhuNoodleBoodle/xash3d-fwgs-PSP` and retain these local changes on disk:
+- `mainui` (`Crow-bar/mainui_cpp`, `855e425`):
+  - `extdll_menu.h`: uses `<stdint.h>` `uint32_t uint32` on `MAINUI_PSP`.
+  - `controls/YesNoMessageBox.cpp`, `menus/AdvancedControls.cpp`, `menus/Configuration.cpp`, `menus/Controls.cpp`, `menus/Gamepad.cpp`, `menus/InputDevices.cpp`, `menus/Multiplayer.cpp`: compiled out desktop/mouse/gamepad/touch/controls/update menu items and desktop look cvars under `#ifndef MAINUI_PSP`, providing stub entry points `UI_Controls_Menu`, `UI_GamePad_Menu`, and `UI_InputDevices_Menu`.
+- `mainui/miniutl` (`69b6266`):
+  - `fmtstr.h`: added `CNumStr( int )` and `CNumStr( unsigned int )` overloads under `MAINUI_PSP || __psp__`.
+  - `utlstring.cpp`: enabled `#elif defined ( _PS3 ) || defined ( __psp__ )` buffer sizing path in `FormatV`/`VAppendFormat`.
+- `hlsdk-xash3d` (`Crow-bar/hlsdk-xash3d`, branch `psp-hl`, `9f8d32b`):
+  - `common/const.h`: added `EFLAG_PSP_HOSTILE` (`(1<<1)`).
+  - `dlls/client.cpp`: `AddToFullPack()` tags living hostile aim-assistable entities with `EFLAG_PSP_HOSTILE` (`#ifdef XASH_PSP`).
+  - `cl_dll/input.cpp` & `cl_dll/input_xash3d.cpp`: calls `IN_ClearStates()` when client input is inactive or in intermission; fixes `IN_ToggleButtons()` and `FWGSInput::IN_ClearStates()` stuck-button/deadzone edge cases.
+  - `psp/Makefile.client.psp`, `psp/Makefile.server.psp`: added `-std=gnu17` for C compilation.
+  - `psp/client_psp.c`, `psp/server_psp.c`: switched PRX entry/exit hooks to `__libcglue_init` / `__libcglue_deinit` and defined `_fini` / `_exit` stubs for modern PSPSDK.

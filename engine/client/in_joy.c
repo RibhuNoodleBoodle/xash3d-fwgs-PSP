@@ -79,7 +79,11 @@ Joy_IsActive
 */
 qboolean Joy_IsActive( void )
 {
+#if XASH_PSP
+	return joy_found->value != 0;
+#else
 	return joy_found->value && joy_enable->value;
+#endif
 }
 
 /*
@@ -347,6 +351,7 @@ void Joy_FinalizeMove( float *fw, float *side, float *dpitch, float *dyaw )
 	if( !Joy_IsActive() )
 		return;
 
+#if !XASH_PSP
 	if( FBitSet( joy_axis_binding->flags, FCVAR_CHANGED ) )
 	{
 		const char *bind = joy_axis_binding->string;
@@ -368,7 +373,16 @@ void Joy_FinalizeMove( float *fw, float *side, float *dpitch, float *dyaw )
 
 		ClearBits( joy_axis_binding->flags, FCVAR_CHANGED );
 	}
+#endif
 
+#if XASH_PSP
+	// PSP routes fixed axes directly: JOY_AXIS_YAW -> yaw (*dpitch in IN_CollectInput)
+	// and JOY_AXIS_PITCH -> pitch (*dyaw in IN_CollectInput).
+	*fw     -= joy_forward->value * (float)joyaxis[JOY_AXIS_FWD  ].val / (float)SHRT_MAX;
+	*side   += joy_side->value    * (float)joyaxis[JOY_AXIS_SIDE ].val / (float)SHRT_MAX;
+	*dpitch -= joy_yaw->value     * (float)joyaxis[JOY_AXIS_YAW  ].val / (float)SHRT_MAX * host.realframetime;
+	*dyaw   += joy_pitch->value   * (float)joyaxis[JOY_AXIS_PITCH].val / (float)SHRT_MAX * host.realframetime;
+#else
 	*fw     -= joy_forward->value * (float)joyaxis[JOY_AXIS_FWD ].val/(float)SHRT_MAX;  // must be form -1.0 to 1.0
 	*side   += joy_side->value    * (float)joyaxis[JOY_AXIS_SIDE].val/(float)SHRT_MAX;
 #if !defined(XASH_SDL)
@@ -378,6 +392,7 @@ void Joy_FinalizeMove( float *fw, float *side, float *dpitch, float *dyaw )
 	// HACKHACK: SDL have inverted look axis.
 	*dpitch -= joy_pitch->value * (float)joyaxis[JOY_AXIS_PITCH].val/(float)SHRT_MAX * host.realframetime;
 	*dyaw   += joy_yaw->value   * (float)joyaxis[JOY_AXIS_YAW  ].val/(float)SHRT_MAX * host.realframetime;
+#endif
 #endif
 }
 

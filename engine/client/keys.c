@@ -647,6 +647,50 @@ static int Key_Rotate( int key )
 }
 
 
+#if XASH_PSP
+static qboolean fixed_keys_down[256];
+
+/*
+===================
+Key_EventFixed
+
+Dispatches a fixed PSP gameplay binding bypassing Key_Rotate and user keymaps.
+===================
+*/
+void Key_EventFixed( int key, int down, const char *cmd )
+{
+	if( key <= 0 || key >= 256 || !COM_CheckString( cmd ))
+		return;
+
+	down = down ? 1 : 0;
+	if( fixed_keys_down[key] == down )
+		return;
+
+	fixed_keys_down[key] = down;
+
+	if( clgame.dllFuncs.pfnKey_Event && cls.key_dest == key_game && ( down || keys[key].gamedown ))
+	{
+		if( !clgame.dllFuncs.pfnKey_Event( down, key, cmd ))
+		{
+			keys[key].gamedown = down ? true : false;
+			return;
+		}
+		keys[key].gamedown = false;
+	}
+
+	if( !down )
+	{
+		keys[key].gamedown = false;
+		if( cmd[0] == '+' )
+			Key_AddKeyCommands( key, cmd, false );
+		return;
+	}
+
+	if( cls.key_dest == key_game )
+		Key_AddKeyCommands( key, cmd, true );
+}
+#endif
+
 /*
 ===================
 Key_Event
@@ -878,6 +922,9 @@ void GAME_EXPORT Key_ClearStates( void )
 {
 	int	i;
 
+#if XASH_PSP
+	Platform_ClearInputStates();
+#endif
 	// don't clear keys during changelevel
 	if( cls.changelevel ) return;
 

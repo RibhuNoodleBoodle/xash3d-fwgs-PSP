@@ -481,8 +481,8 @@ int Stream_FillBufferMPG( file_t *file, mp3_decoder_t *desc )
 {
 	int		status;
 	byte		*dstPtr;
-	int		dstSize;
-	int		dstPos;
+	SceInt32	dstSize;
+	SceInt32	dstPos;
 	fs_offset_t	readSize;
 
 	if( sceMp3CheckStreamDataNeeded( desc->handle ) <= 0 )

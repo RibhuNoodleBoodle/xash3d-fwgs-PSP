@@ -104,6 +104,9 @@ void Joy_FinalizeMove( float *fw, float *side, float *dpitch, float *dyaw );
 void Joy_Init( void );
 void Joy_Shutdown( void );
 void Joy_EnableTextInput(qboolean enable, qboolean force);
+#if XASH_PSP
+void IN_ResetLookSmoothing( void );
+#endif
 
 
 #endif//INPUT_H

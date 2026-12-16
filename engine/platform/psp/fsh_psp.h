@@ -29,6 +29,8 @@ int FSH_FindSize( fsh_handle_t *handle, const char *path );
 int FSH_Find( fsh_handle_t *handle, const char *path );
 fsh_handle_t *FSH_Create( const char *path, int maxfiles );
 void FSH_Free( fsh_handle_t *handle );
+void FSH_OnPowerSuspend( void );
+void FSH_OnPowerResume( void );
 
 #ifdef __cplusplus
 }

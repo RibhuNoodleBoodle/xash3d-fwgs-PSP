@@ -514,22 +514,22 @@ static void IN_JoyAppendMove( usercmd_t *cmd, float forwardmove, float sidemove 
 	{
 		moveflags &= ~T;
 	}
-	else if( !( moveflags & T ) )
+	else if( !( moveflags & T ) || ( moveflags & ( F | B )))
 	{
 		Cmd_ExecuteString( "-back" );
 		Cmd_ExecuteString( "-forward" );
-		moveflags |= T;
+		moveflags = ( moveflags | T ) & ~( F | B );
 	}
 
 	if( sidemove )
 	{
 		moveflags &= ~S;
 	}
-	else if( !( moveflags & S ) )
+	else if( !( moveflags & S ) || ( moveflags & ( R | L )))
 	{
 		Cmd_ExecuteString( "-moveleft" );
 		Cmd_ExecuteString( "-moveright" );
-		moveflags |= S;
+		moveflags = ( moveflags | S ) & ~( R | L );
 	}
 
 	if ( forwardmove > 0.7f && !( moveflags & F ))
@@ -537,7 +537,7 @@ static void IN_JoyAppendMove( usercmd_t *cmd, float forwardmove, float sidemove 
 		moveflags |= F;
 		Cmd_ExecuteString( "+forward" );
 	}
-	else if ( forwardmove < 0.7f && ( moveflags & F ))
+	else if ( forwardmove <= 0.7f && ( moveflags & F ))
 	{
 		moveflags &= ~F;
 		Cmd_ExecuteString( "-forward" );
@@ -548,7 +548,7 @@ static void IN_JoyAppendMove( usercmd_t *cmd, float forwardmove, float sidemove 
 		moveflags |= B;
 		Cmd_ExecuteString( "+back" );
 	}
-	else if ( forwardmove > -0.7f && ( moveflags & B ))
+	else if ( forwardmove >= -0.7f && ( moveflags & B ))
 	{
 		moveflags &= ~B;
 		Cmd_ExecuteString( "-back" );
@@ -559,7 +559,7 @@ static void IN_JoyAppendMove( usercmd_t *cmd, float forwardmove, float sidemove 
 		moveflags |= R;
 		Cmd_ExecuteString( "+moveright" );
 	}
-	else if ( sidemove < 0.9f && ( moveflags & R ))
+	else if ( sidemove <= 0.9f && ( moveflags & R ))
 	{
 		moveflags &= ~R;
 		Cmd_ExecuteString( "-moveright" );
@@ -570,12 +570,20 @@ static void IN_JoyAppendMove( usercmd_t *cmd, float forwardmove, float sidemove 
 		moveflags |= L;
 		Cmd_ExecuteString( "+moveleft" );
 	}
-	else if ( sidemove > -0.9f && ( moveflags & L ))
+	else if ( sidemove >= -0.9f && ( moveflags & L ))
 	{
 		moveflags &= ~L;
 		Cmd_ExecuteString( "-moveleft" );
 	}
 }
+
+#if XASH_PSP
+void IN_ResetLookSmoothing( void )
+{
+	inputstate.lastpitch = 0.0f;
+	inputstate.lastyaw = 0.0f;
+}
+#endif
 
 void IN_CollectInput( float *forward, float *side, float *pitch, float *yaw, qboolean includeMouse, qboolean includeSdlMouse )
 {
@@ -585,7 +593,7 @@ void IN_CollectInput( float *forward, float *side, float *pitch, float *yaw, qbo
 #endif
 		)
 	{
-		float x, y;
+		float x = 0.0f, y = 0.0f;
 		Platform_MouseMove( &x, &y );
 		*pitch += y * m_pitch->value;
 		*yaw   -= x * m_yaw->value;
@@ -623,8 +631,16 @@ void IN_EngineAppendMove( float frametime, void *cmd1, qboolean active )
 	if( clgame.dllFuncs.pfnLookEvent )
 		return;
 
+#if XASH_PSP
+	if( !PSP_IsGameplayActive() || !active )
+	{
+		IN_JoyAppendMove( cmd, 0.0f, 0.0f );
+		return;
+	}
+#else
 	if( cls.key_dest != key_game || cl.paused || cl.intermission )
 		return;
+#endif
 
 	forward = side = pitch = yaw = 0;
 
@@ -668,11 +684,30 @@ void Host_InputFrame( void )
 	{
 		IN_CollectInput( &forward, &side, &pitch, &yaw, in_mouseinitialized && !CVAR_TO_BOOL( m_ignore ), true );
 
+#if XASH_PSP
+		{
+			static qboolean psp_was_look_active = false;
+			if( PSP_IsGameplayActive() )
+			{
+				psp_was_look_active = true;
+				clgame.dllFuncs.pfnLookEvent( yaw, pitch );
+				clgame.dllFuncs.pfnMoveEvent( forward, side );
+			}
+			else if( psp_was_look_active )
+			{
+				psp_was_look_active = false;
+				if( clgame.dllFuncs.IN_ClearStates )
+					clgame.dllFuncs.IN_ClearStates();
+				IN_ResetLookSmoothing();
+			}
+		}
+#else
 		if( cls.key_dest == key_game )
 		{
 			clgame.dllFuncs.pfnLookEvent( yaw, pitch );
 			clgame.dllFuncs.pfnMoveEvent( forward, side );
 		}
+#endif
 	}
 
 	Cbuf_Execute ();

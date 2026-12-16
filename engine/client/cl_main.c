@@ -673,6 +673,10 @@ void CL_CreateCmd( void )
 		VectorCopy( angles, cl.viewangles );
 		if( !cl.background ) pcmd->cmd.msec = 0;
 	}
+#if XASH_PSP
+	PSP_ApplyMouseLookPitchReturn( host.frametime, active, input_override, &pcmd->cmd.viewangles[PITCH], fabsf( cl.viewangles[PITCH] - angles[PITCH] ) > 0.01f );
+	PSP_ApplyAutoAim( host.frametime, active, input_override, pcmd->cmd.viewangles );
+#endif
 
 	// demo always have commands so don't overwrite them
 	if( !cls.demoplayback ) cl.cmd = &pcmd->cmd;

@@ -42,6 +42,14 @@ void Platform_MessageBox( const char *title, const char *message, qboolean paren
 void Platform_ReadCmd( const char *fname, int *argc, char **argv );
 SceUID Platform_LoadModule( const char *filename, int mpid, SceSize argsize, void *argp );
 int Platform_UnloadModule( SceUID modid, int *sce_code );
+qboolean PSP_IsGameplayActive( void );
+void Platform_ClearInputStates( void );
+void Platform_NotifyPowerReset( void );
+qboolean PSP_IsMouseLookActive( void );
+qboolean PSP_IsPitchReturning( void );
+void PSP_ApplyMouseLookPitchReturn( float frametime, qboolean active, int input_override, float *cmd_pitch, qboolean manual_pitch );
+void PSP_ApplyAutoAim( float frametime, qboolean active, int input_override, float *cmd_angles );
+void Platform_WaitUsec( int usec );
 
 #include "psp/p5ram_psp.h"
 #include "psp/fsh_psp.h"

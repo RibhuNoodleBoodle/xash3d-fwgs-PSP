@@ -329,3 +329,14 @@ __pycache__
 
 # VS Code
 .vscode/
+
+# Local PSP SDK and dependencies
+/pspdev/
+/hlsdk-xash3d/
+/staging/
+/deps/
+/game/
+
+# Local implementation prompts
+/gemini/prompts/
+/Astra_xash3d_fwgs_PSP_repository_audit_prompt.txt

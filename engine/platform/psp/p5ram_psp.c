@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include "p5ram_psp.h"
+#include "fsh_psp.h"
 
 #define P5RAM_ALIGN( x, a )	((( x ) + (( typeof( x ))( a ) - 1 )) & ~( typeof( x )( a ) - 1 ))
 
@@ -135,6 +136,7 @@ void P5Ram_PowerCallback( int count, int arg, void *common )
 
 	if ( arg & PSP_POWER_CB_POWER_SWITCH || arg & PSP_POWER_CB_SUSPENDING )
 	{
+		FSH_OnPowerSuspend();
 		P5Ram_Shutdown();
 		p5ram_flags |= P5RAM_FLAG_SUSPENDED;
 	}
@@ -145,6 +147,7 @@ void P5Ram_PowerCallback( int count, int arg, void *common )
 	{
 		P5Ram_Init();
 		p5ram_flags &= ~P5RAM_FLAG_SUSPENDED;
+		FSH_OnPowerResume();
 	}
 }
 

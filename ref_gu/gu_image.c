@@ -818,6 +818,28 @@ static void GL_TextureSwizzle( byte *dst, const byte *src, uint width, uint heig
 	}
 }
 
+static byte *GL_AllocTempBuffer( size_t size, qboolean *is_p5 )
+{
+	byte *buf = (byte *)gEngfuncs.P5Ram_Alloc( size, 0 );
+	if( buf )
+	{
+		*is_p5 = true;
+		return buf;
+	}
+	*is_p5 = false;
+	return (byte *)memalign( 16, size );
+}
+
+static void GL_FreeTempBuffer( byte *buf, qboolean is_p5 )
+{
+	if( !buf )
+		return;
+	if( is_p5 )
+		gEngfuncs.P5Ram_Free( buf );
+	else
+		free( buf );
+}
+
 /*
 ===============
 GL_UploadTexture
@@ -833,6 +855,7 @@ static qboolean GL_UploadTexture( gl_texture_t *tex, rgbdata_t *pic )
 	uint		offset, mipOffset;
 	qboolean	normalMap;
 	qboolean	swizzle;
+	qboolean	temp_p5 = false;
 	byte		*tempBuff;
 
 	// dedicated server
@@ -920,7 +943,7 @@ static qboolean GL_UploadTexture( gl_texture_t *tex, rgbdata_t *pic )
 		// Volatile memory for temporary buffer
 		if( swizzle )
 		{
-			tempBuff = gEngfuncs.P5Ram_Alloc( texSize, 0 );
+			tempBuff = GL_AllocTempBuffer( texSize, &temp_p5 );
 			if( !tempBuff ) gEngfuncs.Host_Error( "GL_UploadTexture: temporary memory error\n" );
 		}
 
@@ -940,7 +963,7 @@ static qboolean GL_UploadTexture( gl_texture_t *tex, rgbdata_t *pic )
 
 		if( swizzle )
 		{
-			gEngfuncs.P5Ram_Free( tempBuff );
+			GL_FreeTempBuffer( tempBuff, temp_p5 );
 			SetBits( tex->flags, TF_IMG_SWIZZLED );
 		}
 	}
@@ -948,7 +971,7 @@ static qboolean GL_UploadTexture( gl_texture_t *tex, rgbdata_t *pic )
 	{
 		if( swizzle )
 		{
-			tempBuff = gEngfuncs.P5Ram_Alloc( texSize, 0 );
+			tempBuff = GL_AllocTempBuffer( texSize, &temp_p5 );
 			if( !tempBuff ) gEngfuncs.Host_Error( "GL_UploadTexture: temporary memory error\n" );
 		}
 
@@ -965,46 +988,64 @@ static qboolean GL_UploadTexture( gl_texture_t *tex, rgbdata_t *pic )
 		if( swizzle )
 		{
 			GL_TextureSwizzle( tex->dstTexture, tempBuff, tex->width * tex->bpp, tex->height );
-			gEngfuncs.P5Ram_Free( tempBuff );
+			GL_FreeTempBuffer( tempBuff, temp_p5 );
 			SetBits( tex->flags, TF_IMG_SWIZZLED );
 		}
 	}
 	else // RGBA32
 	{
-		if(( pic->width != tex->width ) || ( pic->height != tex->height ))
-			offset = tex->width * tex->height * 4; // src size
-
-		tempBuff = gEngfuncs.P5Ram_Alloc( swizzle ? ( texSize + offset ) : texSize, 0 );
-		if( !tempBuff ) gEngfuncs.Host_Error( "GL_UploadTexture: temporary memory error\n" );
-
-		if(( pic->width != tex->width ) || ( pic->height != tex->height ))
-			GL_ResampleTexture32( pic->buffer, pic->width, pic->height, tempBuff, tex->width, tex->height, normalMap );
-		else memcpy( tempBuff, pic->buffer, offset );
-/*
-		if( !FBitSet( tex->flags, TF_NOMIPMAP ) && FBitSet( pic->flags, IMAGE_ONEBIT_ALPHA ))
-			tempBuff = GL_ApplyFilter( tempBuff, tex->width, tex->height );
-*/
-		if( tex->format == GU_PSM_8888 )
+		qboolean need_resample = ( pic->width != tex->width ) || ( pic->height != tex->height );
+		if( need_resample )
 		{
-			if ( swizzle )
-			{
-				GL_TextureSwizzle( tex->dstTexture, tempBuff, tex->width * tex->bpp, tex->height );
-				SetBits( tex->flags, TF_IMG_SWIZZLED );
-			}
-			else memcpy( tex->dstTexture, tempBuff, texSize );
+			offset = tex->width * tex->height * 4;
+			tempBuff = GL_AllocTempBuffer( swizzle ? ( texSize + offset ) : texSize, &temp_p5 );
+			if( !tempBuff ) gEngfuncs.Host_Error( "GL_UploadTexture: temporary memory error\n" );
+			GL_ResampleTexture32( pic->buffer, pic->width, pic->height, tempBuff, tex->width, tex->height, normalMap );
 		}
 		else
 		{
-			if( tex->format == GU_PSM_T8 ) tex->dstPalette = gl_palette_332;
+			tempBuff = NULL;
+		}
 
-			GL_PixelConverter( swizzle ? (tempBuff + offset) : tex->dstTexture, tempBuff, tex->width * tex->height, PC_SWF( pic->type ), PC_HWF( tex->format ) );
+		if( tex->format == GU_PSM_8888 )
+		{
+			const byte *src = need_resample ? tempBuff : pic->buffer;
 			if( swizzle )
 			{
-				GL_TextureSwizzle( tex->dstTexture, tempBuff + offset, tex->width * tex->bpp, tex->height );
+				GL_TextureSwizzle( tex->dstTexture, (byte *)src, tex->width * tex->bpp, tex->height );
+				SetBits( tex->flags, TF_IMG_SWIZZLED );
+			}
+			else memcpy( tex->dstTexture, src, texSize );
+		}
+		else
+		{
+			const byte *src = need_resample ? tempBuff : pic->buffer;
+			byte *conv_dst = tex->dstTexture;
+
+			if( tex->format == GU_PSM_T8 ) tex->dstPalette = gl_palette_332;
+
+			if( swizzle )
+			{
+				if( need_resample )
+				{
+					conv_dst = tempBuff + offset;
+				}
+				else
+				{
+					tempBuff = GL_AllocTempBuffer( texSize, &temp_p5 );
+					if( !tempBuff ) gEngfuncs.Host_Error( "GL_UploadTexture: temporary memory error\n" );
+					conv_dst = tempBuff;
+				}
+			}
+
+			GL_PixelConverter( conv_dst, (byte *)src, tex->width * tex->height, PC_SWF( pic->type ), PC_HWF( tex->format ));
+			if( swizzle )
+			{
+				GL_TextureSwizzle( tex->dstTexture, conv_dst, tex->width * tex->bpp, tex->height );
 				SetBits( tex->flags, TF_IMG_SWIZZLED );
 			}
 		}
-		gEngfuncs.P5Ram_Free( tempBuff );
+		GL_FreeTempBuffer( tempBuff, temp_p5 );
 	}
 
 	sceKernelDcacheWritebackRange( tex->dstTexture, texSize );

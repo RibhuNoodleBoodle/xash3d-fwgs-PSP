@@ -123,6 +123,7 @@
 
 // entity flags
 #define EFLAG_SLERP			1	// do studio interpolation of this entity
+#define EFLAG_PSP_HOSTILE		(1<<1)	// living hostile entity eligible for PSP aim assist
 		
 //
 // temp entity events

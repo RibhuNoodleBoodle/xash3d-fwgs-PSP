@@ -354,6 +354,8 @@ class PSP:
 
 	def cflags(self, cxx = False):
 		cflags = []
+		if not cxx:
+			cflags += ['-std=gnu17']
 		cflags += ['-I%s' % (os.path.join(self.pspsdk_path, 'include'))]
 		cflags += ['-I.']
 		cflags += ['-DNDEBUG', '-D_PSP_FW_VERSION=%s' % self.fw_version, '-G0']
@@ -374,11 +376,10 @@ class PSP:
 
 	def stdlibs(self):
 		stdlibs = []
-		stdlibs += ['-lpspdisplay', '-lpspgum_vfpu', '-lpspgu','-lpspge', '-lpspvfpu']
+		stdlibs += ['-lstdc++']
+		stdlibs += ['-lpspdisplay', '-lpspgum_vfpu', '-lpspgu', '-lpspge', '-lpspvfpu']
 		stdlibs += ['-lpspaudio', '-lpspdmac']
-		stdlibs += ['-lstdc++', '-lc', '-lm']
-		stdlibs += ['-lpspctrl', '-lpspdebug', '-lpsppower', '-lpsputility',  '-lpspsdk', '-lpsprtc']
-		stdlibs += ['-lpspuser', '-lpspkernel']
+		stdlibs += ['-lpspctrl', '-lpspdebug', '-lpsppower']
 		return stdlibs
 
 def options(opt):
@@ -456,7 +457,7 @@ def configure(conf):
 
 		conf.env.ASFLAGS += psp.cflags()
 		conf.env.CFLAGS += psp.cflags()
-		conf.env.CXXFLAGS += psp.cflags()
+		conf.env.CXXFLAGS += psp.cflags(True)
 		conf.env.LINKFLAGS += psp.linkflags()
 		conf.env.LDFLAGS += psp.ldflags()
 

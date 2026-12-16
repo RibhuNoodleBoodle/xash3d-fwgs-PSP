@@ -1130,6 +1130,9 @@ void CL_PlayVideo_f( void );
 int Key_IsDown( int keynum );
 const char *Key_IsBind( int keynum );
 void Key_Event( int key, int down );
+#if XASH_PSP
+void Key_EventFixed( int key, int down, const char *cmd );
+#endif
 void Key_Init( void );
 void Key_WriteBindings( file_t *f );
 const char *Key_GetBinding( int keynum );

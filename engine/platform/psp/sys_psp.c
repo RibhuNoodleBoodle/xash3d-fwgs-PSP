@@ -30,7 +30,12 @@ GNU General Public License for more details.
 PSP_MODULE_INFO( "Xash3D", PSP_MODULE_USER, 1, 0 );
 PSP_MAIN_THREAD_ATTR( PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU );
 PSP_MAIN_THREAD_STACK_SIZE_KB( 512 );
-PSP_HEAP_SIZE_KB( -3 * 1024 ); /* 3 MB for prx modules */
+#ifdef PSP_HEAP_THRESHOLD_SIZE_KB
+PSP_HEAP_SIZE_KB( -1 );
+PSP_HEAP_THRESHOLD_SIZE_KB( 6 * 1024 ); /* 6 MB for prx and AV modules */
+#else
+PSP_HEAP_SIZE_KB( -6 * 1024 ); /* 6 MB for prx modules */
+#endif
 
 static qboolean	psp_audiolib_init = false;
 
@@ -42,6 +47,8 @@ static int Platform_ExitCallback( int count, int arg, void *common )
 
 static int Platform_PowerCallback( int count, int arg, void *common )
 {
+	if( arg & ( PSP_POWER_CB_POWER_SWITCH | PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_RESUMING | PSP_POWER_CB_RESUME_COMPLETE ))
+		Platform_NotifyPowerReset();
 	P5Ram_PowerCallback( count, arg, common );
 	return 0;
 }
@@ -83,6 +90,12 @@ double Platform_DoubleTime( void )
 void Platform_Sleep( int msec )
 {
 	sceKernelDelayThread( msec * 1000 );
+}
+
+void Platform_WaitUsec( int usec )
+{
+	if( usec > 0 )
+		sceKernelDelayThread( (SceUInt)usec );
 }
 #endif
 

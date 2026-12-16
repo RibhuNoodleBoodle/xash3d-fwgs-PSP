@@ -56,6 +56,9 @@ convar_t	*host_limitlocal;
 convar_t	*host_maxfps;
 convar_t	*host_framerate;
 convar_t	*host_sleeptime;
+#if XASH_PSP
+static convar_t	*psp_perf_log;
+#endif
 convar_t	*con_gamemaps;
 convar_t	*build, *ver;
 
@@ -567,9 +570,15 @@ double Host_CalcFPS( void )
 		// ajdust fps for vertical synchronization
 		if( CVAR_TO_BOOL( gl_vsync ))
 		{
+#if XASH_PSP
+			// Hardware vblank in GL_SwapBuffers paces at ~59.94 Hz; avoid double-waiting when fps_max >= 60 or 0.
+			if( fps <= 0.0 || fps >= 60.0 )
+				return 0.0;
+#else
 			if( vid_displayfrequency->value != 0.0f )
 				fps = vid_displayfrequency->value;
 			else fps = 60.0; // default
+#endif
 		}
 	}
 #endif
@@ -587,7 +596,13 @@ Returns false if the time is too short to run a frame
 qboolean Host_FilterTime( float time )
 {
 	static double	oldtime;
+#if XASH_PSP
+	static double	last_frame_realtime;
+#endif
 	double		fps;
+#if XASH_PSP
+	double		target_dt = 0.0;
+#endif
 
 	host.realtime += time;
 	fps = Host_CalcFPS( );
@@ -605,14 +620,41 @@ qboolean Host_FilterTime( float time )
 		}
 		else
 		{
+#if XASH_PSP
+			target_dt = 1.0 / fps;
+			if(( host.realtime - oldtime ) < target_dt )
+			{
+				double rem = target_dt - ( host.realtime - oldtime );
+				if( rem > 0.0015 )
+					Platform_WaitUsec((int)(( rem - 0.001 ) * 1000000.0 ));
+				return false;
+			}
+#else
 			if(( host.realtime - oldtime ) < ( 1.0 / fps ))
-				return false;		
+				return false;
+#endif
 		}
 	}
 
+#if XASH_PSP
+	host.frametime = host.realtime - last_frame_realtime;
+	last_frame_realtime = host.realtime;
+	host.realframetime = bound( MIN_FRAMETIME, host.frametime, MAX_FRAMETIME );
+	if( target_dt > 0.0 )
+	{
+		oldtime += target_dt;
+		if(( host.realtime - oldtime ) > target_dt )
+			oldtime = host.realtime;
+	}
+	else
+	{
+		oldtime = host.realtime;
+	}
+#else
 	host.frametime = host.realtime - oldtime;
 	host.realframetime = bound( MIN_FRAMETIME, host.frametime, MAX_FRAMETIME );
 	oldtime = host.realtime;
+#endif
 
 	// NOTE: allow only in singleplayer while demos are not active
 	if( host_framerate->value > 0.0f && Host_IsLocalGame() && !CL_IsPlaybackDemo() && !CL_IsRecordDemo( ))
@@ -629,11 +671,19 @@ Host_Frame
 */
 void Host_Frame( float time )
 {
+#if XASH_PSP
+	double t_work_start = 0.0, t_work_end = 0.0;
+#endif
 	Host_CheckSleep();
 
 	// decide the simulation time
 	if( !Host_FilterTime( time ))
 		return;
+
+#if XASH_PSP
+	if( psp_perf_log && psp_perf_log->value != 0.0f )
+		t_work_start = Platform_DoubleTime();
+#endif
 
 	Host_InputFrame ();  // input frame
 	Host_ClientBegin (); // begin client
@@ -641,6 +691,52 @@ void Host_Frame( float time )
 	Host_ServerFrame (); // server frame
 	Host_ClientFrame (); // client frame
 	HTTP_Run();			 // both server and client
+
+#if XASH_PSP
+	if( psp_perf_log && psp_perf_log->value != 0.0f )
+	{
+		static double dt_hist[120];
+		static double work_sum = 0.0, dt_sum = 0.0, dt_max = 0.0, dt_min = 999.0;
+		static int idx = 0;
+		double dt_ms, work_ms;
+
+		t_work_end = Platform_DoubleTime();
+		dt_ms = host.realframetime * 1000.0;
+		work_ms = ( t_work_end - t_work_start ) * 1000.0;
+		dt_hist[idx++] = dt_ms;
+		dt_sum += dt_ms;
+		work_sum += work_ms;
+		if( dt_ms > dt_max ) dt_max = dt_ms;
+		if( dt_ms < dt_min ) dt_min = dt_ms;
+
+		if( idx >= 120 )
+		{
+			double sorted[120], p95;
+			int a, b;
+			memcpy( sorted, dt_hist, sizeof( sorted ));
+			for( a = 0; a < 119; a++ )
+			{
+				for( b = a + 1; b < 120; b++ )
+				{
+					if( sorted[b] < sorted[a] )
+					{
+						double tmp = sorted[a];
+						sorted[a] = sorted[b];
+						sorted[b] = tmp;
+					}
+				}
+			}
+			p95 = sorted[114];
+			Con_Printf( "PSP_PACE fps_max=%.0f vsync=%.0f n=120 min=%.2f avg=%.2f p95=%.2f max=%.2f work_avg=%.2f\n",
+				host_maxfps->value, gl_vsync->value, dt_min, dt_sum / 120.0, p95, dt_max, work_sum / 120.0 );
+			idx = 0;
+			dt_sum = 0.0;
+			work_sum = 0.0;
+			dt_max = 0.0;
+			dt_min = 999.0;
+		}
+	}
+#endif
 
 	host.framecount++;
 }
@@ -1009,11 +1105,14 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
 	}
 
 	host_serverstate = Cvar_Get( "host_serverstate", "0", FCVAR_READ_ONLY, "displays current server state" );
+#if XASH_PSP
+	host_maxfps = Cvar_Get( "fps_max", "40", FCVAR_ARCHIVE, "host fps upper limit" );
+	host_framerate = Cvar_Get( "host_framerate", "0", 0, "locks frame timing to this value in seconds" );
+	host_sleeptime = Cvar_Get( "sleeptime", "0", FCVAR_ARCHIVE, "milliseconds to sleep for each frame. higher values reduce fps accuracy" );
+	psp_perf_log = Cvar_Get( "psp_perf_log", "0", 0, "log periodic PSP frame pacing telemetry" );
+#else
 	host_maxfps = Cvar_Get( "fps_max", "72", FCVAR_ARCHIVE, "host fps upper limit" );
 	host_framerate = Cvar_Get( "host_framerate", "0", 0, "locks frame timing to this value in seconds" );  
-#if XASH_PSP
-	host_sleeptime = Cvar_Get( "sleeptime", "0", FCVAR_ARCHIVE, "milliseconds to sleep for each frame. higher values reduce fps accuracy" );
-#else
 	host_sleeptime = Cvar_Get( "sleeptime", "1", FCVAR_ARCHIVE, "milliseconds to sleep for each frame. higher values reduce fps accuracy" );
 #endif
 	host_gameloaded = Cvar_Get( "host_gameloaded", "0", FCVAR_READ_ONLY, "inidcates a loaded game.dll" );
