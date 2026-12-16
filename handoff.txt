@@ -3,14 +3,15 @@ Xash3D FWGS PSP — Change Handoff Log
 Branch: psp (base commit: cae351f "engine: psp math optimization, QuaternionSlerp, BoundsIntersect, Mod_SetStudioHullPlane")
 Maintained on: github.com:RibhuNoodleBoodle/xash3d-fwgs-PSP
 
-1. Repository Hygiene & Local Dependencies (.gitignore)
------------------------------------------------------
-- Updated `.gitignore` to exempt local SDK, game assets, staged builds, and prompt files from git tracking:
+1. Workspace Layout, Dependencies & Repository Hygiene (.gitignore)
+-----------------------------------------------------------------
+- Workspace requirement: all SDKs, toolchains, external dependencies, PC game assets, and test/emulator tools required to build and run this project must reside inside the same root/project folder (`/pspdev/`, `/hlsdk-xash3d/`, `/deps/`, `/game/`, `/staging/`), rather than relying on external global paths.
+- Updated `.gitignore` to keep those local root-folder dependencies, staged builds, and execution prompts exempt from git tracking:
   - `/pspdev/` (local PSPSDK toolchain)
   - `/hlsdk-xash3d/` (separate HLSDK client/server repo)
   - `/staging/` (EBOOT.PBP / PRX / game runtime staging directory)
-  - `/deps/` (PPSSPP AppImage & build tools)
-  - `/game/` (local Valve Half-Life game data)
+  - `/deps/` (PPSSPP AppImage & build/test tools)
+  - `/game/` (local PC Valve Half-Life assets used for runtime & EBOOT icon/background extraction)
   - `/gemini/prompts/` (execution prompt text files)
   - `/Astra_xash3d_fwgs_PSP_repository_audit_prompt.txt`
 - Kept reference documents (`gemini/*.md`) in the repository for architectural and verification reference.
