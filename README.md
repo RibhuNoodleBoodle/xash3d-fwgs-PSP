@@ -1,101 +1,61 @@
-# Xash3D FWGS Engine
-[![Build Status](https://api.travis-ci.org/FWGS/xash3d-fwgs.svg?branch=master)](https://travis-ci.org/FWGS/xash3d-fwgs) [![FreeBSD Build Status](https://img.shields.io/cirrus/github/FWGS/xash3d-fwgs?label=freebsd%20build)](https://cirrus-ci.com/github/FWGS/xash3d-fwgs) [![Discord Server](https://img.shields.io/discord/355697768582610945.svg)](https://discord.gg/TbnHcVb) \
-[![Download Stable](https://img.shields.io/badge/download-stable-yellow)](https://github.com/FWGS/xash3d-fwgs/releases/latest) [![Download Testing](https://img.shields.io/badge/downloads-testing-orange)](https://github.com/FWGS/xash3d-deploy/tree/anewengine-master)
+# Xash3D FWGS (PSP)
 
-Xash3D FWGS is a fork of Xash3D Engine by Unkle Mike with extended features and crossplatform.
+PlayStation Portable (PSP) port of the Xash3D FWGS engine, built around the PSP hardware renderer (`ref_gu`), PRX module loading (`EBOOT.PBP` + `xash.prx`), and Half-Life (`valve/`) game compatibility.
 
+## Features
+
+* **Hardware GU Rendering (`ref_gu`):** Native PSP 480x272 rendering with P5RAM-backed temporary texture staging.
+* **Fixed PSP Controls:** Dedicated single-stick movement/look mapping, fixed gameplay button bindings (`PSP_HandleButton` / `Key_EventFixed`), mouselook toggle with smooth pitch return, and power suspend/resume input reset.
+* **Bounded Single-Stick Auto-Targeting (`cl_psp_autoaim`):** Optional cone/range/line-of-sight aim assist with bounded angular slew rates and manual stick priority.
+* **PSP I/O & Power Lifecycle Optimization:** `FSH` directory caching with `P5Ram_PowerCallback` suspend/resume hooks (`FSH_OnPowerSuspend` / `FSH_OnPowerResume`) and tuned PSP file buffering.
+* **Monotonic 40 FPS Pacing:** Microsecond sleep pacing (`Platform_WaitUsec`) targeting smooth frame delivery with optional `psp_perf_log` telemetry.
+* **EBOOT Artwork Packing:** Automatically generates PSP XMB `ICON0.PNG` (`144x80`) and `PIC1.PNG` (`480x272`) from local Half-Life assets via `scripts/psp_eboot_assets.py` when present.
+
+## Workspace Layout
+
+All SDKs, toolchains, external dependencies, game assets, and staging outputs should be kept inside the root project directory (git-exempt via `.gitignore`):
+
+* `pspdev/` — PSPSDK toolchain and libraries (GCC / `psp-prxgen` / `mksfoex` / `pack-pbp` / `psp-fixup-imports`)
+* `hlsdk-xash3d/` — Half-Life client/server SDK (`client.prx`, `server.prx`)
+* `game/` — Local Half-Life (`valve/`) game data and artwork source assets
+* `deps/` — Emulator/test binaries (e.g. `PPSSPP.AppImage`)
+* `staging/` — Assembled PSP runtime directory (`EBOOT.PBP`, `xash.prx`, `start.cmd`, `valve/`)
+
+NOTE: Clone with `--recursive` rather than using GitHub ZIP archives so submodules (`mainui`, etc.) are included.
+
+## Building
+
+1. Export the local PSPSDK environment from the repository root:
+
+```bash
+export PSPDEV="$PWD/pspdev"
+export PATH="$PSPDEV/bin:$PATH"
 ```
-Xash3D is a game engine, aimed to provide compatibility with Half-Life Engine, 
-as well as to give game developers well known workflow and extend it.
-Read more about Xash3D on ModDB: https://www.moddb.com/engines/xash3d-engine
+
+2. Configure the PSP build (see `python3 ./waf --help` for all PSP build options):
+
+```bash
+python3 ./waf configure -T fast --psp=prx,660,HW --prefix="$PWD/staging"
 ```
 
-## Fork features
-* HLSDK 2.4 support.
-* Crossplatform: supported x86 and ARM on Windows/Linux/BSD/Android. ([see docs for more info](Documentation/ports.md))
-* Modern compilers support: say no more to MSVC6.
-* Better multiplayer support: multiple master servers, headless dedicated server.
-* Mobility API: allows better game integration on mobile devices(vibration, touch controls)
-* Different input methods: touch, gamepad and classic mouse & keyboard.
-* TrueType font rendering, as a part of mainui_cpp.
-* Multiple renderers support: OpenGL, GLESv1, GLESv2, Software
-* A set of small improvements, without broken compatibility.
+For profiling builds:
 
-## Planned fork features
-* Virtual Reality support and game API
-* Voice support
-* Vulkan renderer
+```bash
+python3 ./waf configure -T debug --psp=elf,660,HW --enable-profiling --prefix="$PWD/staging"
+```
 
-## Contributing
-* Before sending an issue, check if someone already reported your issue. Make sure you're following "How To Ask Questions The Smart Way" guide by Eric Steven Raymond. Read more: http://www.catb.org/~esr/faqs/smart-questions.html
-* Before sending a PR, check if you followed our contribution guide in CONTRIBUTING.md file.
+3. Compile and stage into `staging/`:
 
-## Build instructions
-We are using Waf build system. If you have some Waf-related questions, I recommend you to read https://waf.io/book/
-
-If you're stuck somewhere and you need a clear example, read `.travis.yml` and `scripts/build*.sh`.
-
-NOTE: NEVER USE GitHub's ZIP ARCHIVES. They are broken and don't contain external dependencies sources we're using.
-
-### Prerequisites
-#### Windows(Visual Studio)
-* Install Visual Studio.
-* Install latest [Python](https://python.org) **OR** run `cinst python.install` if you have Chocolatey.
-* Install latest [Git](https://git-scm.com/download/win) **OR** run `cinst git.install` if you have Chocolatey.
-* Download [SDL2](https://libsdl.org/download-2.0.php) development package for Visual Studio.
-* Clone this repository: `git clone --recursive https://github.com/FWGS/xash3d-fwgs`.
-* Make sure you have at least 12GB of free space to store all build-time dependencies: ~10GB for Visual Studio, 300 MB for Git, 100 MB for Python and other.
-
-#### GNU/Linux
-NOTE FOR USERS WITH X86 COMPATIBLE CPUs:
-We have forced build system to throw an error, if you're trying to build 64-bit engine. This done for keeping compatibility with Steam releases of Half-Life and based on it's engine games.
-Even if Xash3D FWGS does support targetting 64-bit, you can't load games without recompiling them from source code!
-
-##### Debian/Ubuntu
-* Enable i386 on your system, if you're compiling 32-bit engine on amd64. If not, skip this
-
-`$ sudo dpkg --add-architecture i386`
-* Install development tools
-  * For 32-bit engine on amd64: \
-    `$ sudo apt install build-essential gcc-multilib g++-multilib python libsdl2-dev:i386 libfontconfig-dev:i386 libfreetype6-dev:i386`
-  * For everything else: \
-    `$ sudo apt install build-essential python libsdl2-dev libfontconfig-dev libfreetype6-dev`
-* Clone this repostory:
-`$ git clone --recursive https://github.com/FWGS/xash3d-fwgs`
-
-#### PSP
-* Build pspsdk(GCC 9.3) from https://github.com/pspdev
-* Clone this repository: `git clone --recursive https://github.com/Crow-bar/xash3d-fwgs`.
-
-### Building
-#### Windows(Visual Studio)
-0) Open command line
-1) Navigate to `xash3d-fwgs` directory.
-2) Carefully examine which build options are available: `waf --help`
-3) Configure build: `waf configure -T release --sdl2=c:/path/to/SDL2 --prefix=c:/path/to/any/output/directory`
-4) Compile: `waf build`
-5) Install: `waf install`
-
-#### Linux
-0) Examine which build options are available: `./waf --help`
-1) Configure build: `./waf configure -T release --prefix=/path/to/any/output/directory`
-(To compile 64-bit engine on 64-bit x86 processor, you need to pass `-8` also)
-2) Compile: `./waf build`
-3) Install(optional): `./waf install`
-
-#### PSP
-0) Navigate to `xash3d-fwgs` directory.
-1) Examine which build options are available: `./waf --help`
-2) Configure build:
-   Normal: `./waf configure -T fast --psp=prx,660,HW --prefix=/path/to/any/output/directory`
-   Profiling: `./waf configure -T debug --psp=elf,660,HW --enable-profiling --prefix=/path/to/any/output/directory`
-3) Compile: `./waf build`
-4) Install(optional): `./waf install`
-
+```bash
+python3 ./waf build install
+```
 
 ## Running
-0) Copy libraries and main executable somewhere, if you're skipped installation stage.
-1) Copy game files to same directory
-2) Run `xash3d.exe`/`xash3d.sh`/`xash3d` depending on which platform you're using.
 
-For additional info, run Xash3D with `-help` command line key.
+Copy `EBOOT.PBP`, `xash.prx`, `start.cmd`, and the `valve/` directory (including `client.prx` and `server.prx`) to a PSP Memory Stick (`ms0:/PSP/GAME/Xash3D/`), or launch the staged directory directly in PPSSPP:
+
+```bash
+./deps/PPSSPP.AppImage --root="$PWD/staging" "$PWD/staging/EBOOT.PBP"
+```
+
+See [handoff.txt](handoff.txt) for the full log of changes made on this branch.
