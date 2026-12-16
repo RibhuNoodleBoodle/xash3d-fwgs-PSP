@@ -26,6 +26,9 @@ Maintained on: github.com:RibhuNoodleBoodle/xash3d-fwgs-PSP
   - Changed `dstSize` and `dstPos` in `Stream_FillBufferMPG` from `int` to `SceInt32` for `sceMp3GetInfoToAddStreamData` pointer type safety.
 - `engine/platform/psp/sys_psp.c`:
   - Updated PSP heap sizing (`PSP_HEAP_THRESHOLD_SIZE_KB( 6 * 1024 )` with `PSP_HEAP_SIZE_KB( -1 )` when supported, fallback `PSP_HEAP_SIZE_KB( -6 * 1024 )`) to reserve 6 MB for PRX and AV modules.
+- `scripts/psp_eboot_assets.py` & `wscript`:
+  - Added `scripts/psp_eboot_assets.py` to generate PSP XMB assets from PC Half-Life assets (`game/valve` with `staging/valve` fallback): `PIC1.PNG` (480x272, cropped & resized from `resource/HD_BackgroundLayout.txt` / `21_9_*.tga`, with `BackgroundLayout.txt` and `gfx/conback.lmp` fallback) and `ICON0.PNG` (144x80, compositing the PC Lambda icon from `game.icns` / `game.tga` / `game.ico` onto a clean cropped background tile).
+  - Updated `wscript` (`DEST_OS == 'psp'`) to invoke `scripts/psp_eboot_assets.py` into `<bldnode>/psp_assets/` during configure and pass `PSP_EBOOT_ICON` and `PSP_EBOOT_PIC1` to `pack-pbp` when present (falling back cleanly to `'NULL'` if PC assets or Pillow are unavailable).
 
 3. Stage 1 — Fixed PSP Controls & Menu Cleanup
 ----------------------------------------------

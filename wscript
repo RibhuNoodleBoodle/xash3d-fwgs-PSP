@@ -187,6 +187,23 @@ def configure(conf):
 		conf.env.PSP_EBOOT_SND0 = 'NULL'
 		conf.env.PSP_EBOOT_PSAR = 'NULL'
 
+		psp_assets_dir = os.path.join(conf.bldnode.abspath(), 'psp_assets')
+		psp_icon_path = os.path.join(psp_assets_dir, 'ICON0.PNG')
+		psp_pic1_path = os.path.join(psp_assets_dir, 'PIC1.PNG')
+		try:
+			import subprocess
+			subprocess.call([
+				'python3',
+				os.path.join(conf.path.abspath(), 'scripts', 'psp_eboot_assets.py'),
+				'--outdir', psp_assets_dir,
+			])
+		except Exception:
+			pass
+		if os.path.isfile(psp_icon_path):
+			conf.env.PSP_EBOOT_ICON = psp_icon_path
+		if os.path.isfile(psp_pic1_path):
+			conf.env.PSP_EBOOT_PIC1 = psp_pic1_path
+
 		if conf.options.SINGLE_BINARY:
 			static_list = ['menu']
 			ignore_list = ['ref_gl','stub/server','stub/client']
